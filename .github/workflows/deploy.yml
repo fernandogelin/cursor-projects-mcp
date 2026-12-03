@@ -1,0 +1,28 @@
+name: Deploy
+
+# Manual only. Needs repo secrets CLOUDFLARE_API_TOKEN (Workers Scripts: Edit, Workers KV: Edit)
+# and CLOUDFLARE_ACCOUNT_ID. Worker secrets (CURSOR_API_KEY etc.) are set once with
+# `wrangler secret put` and are not touched by this workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck && npm test
+      - run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

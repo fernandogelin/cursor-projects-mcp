@@ -1,0 +1,30 @@
+{
+  "name": "cursor-coordinator-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Remote MCP server on a Cloudflare Worker that reads Cursor cloud agents and sends instructions to Project coordinators.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && wrangler deploy --dry-run --outdir dist",
+    "e2e": "node scripts/e2e-local.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.4.0",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "agents": "^0.34.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261201.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.170.0"
+  }
+}

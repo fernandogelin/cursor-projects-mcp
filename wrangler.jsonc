@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cursor-coordinator-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "kv_namespaces": [
+    // OAuth grants, clients and tokens (stored hashed / encrypted by the library).
+    { "binding": "OAUTH_KV", "id": "__OAUTH_KV_ID__" },
+    // Daily send counter, audit log and failed-sign-in counter.
+    { "binding": "STATE_KV", "id": "__STATE_KV_ID__" }
+  ],
+  "vars": {
+    "CURSOR_API_BASE": "https://api.cursor.com",
+    "DAILY_SEND_CAP": "20",
+    "MAX_TEXT_LENGTH": "4000",
+    "CAP_TIME_ZONE": "America/Los_Angeles"
+  }
+  // Secrets (set with `wrangler secret put <NAME>`, never in this file):
+  //   CURSOR_API_KEY, AUTHORIZE_PASSPHRASE, ALLOWED_PROJECT_IDS
+}
