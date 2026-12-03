@@ -118,6 +118,8 @@ try {
   const html = await pageRes.text();
   assert.match(html, /E2E Claude/);
   assert.match(html, /claude\.ai/);
+  // Browsers block the post-submit redirect unless form-action allows it (curl doesn't care).
+  assert.match(pageRes.headers.get('content-security-policy') ?? '', new RegExp(`form-action 'self' ${new URL(REDIRECT).origin};`));
   const handle = html.match(/name="handle" value="([^"]+)"/)[1];
   const cookie = pageRes.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
   const post = (passphrase) =>
