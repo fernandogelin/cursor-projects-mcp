@@ -41,12 +41,12 @@ npm ci
 npx wrangler login            # or export CLOUDFLARE_API_TOKEN=...
 ```
 
-The two KV namespaces already exist in the account and their ids are in `wrangler.jsonc`:
+The Worker needs two KV namespaces. Create them once with `npx wrangler kv namespace create <name>`:
 
 - `cursor-coordinator-mcp-oauth` → `OAUTH_KV` (grants, clients, tokens; hashed or encrypted by the library)
 - `cursor-coordinator-mcp-state` → `STATE_KV` (daily counter, audit log, failed sign-in counter)
 
-If you fork this into another account, create your own with `npx wrangler kv namespace create <name>` and replace the ids.
+Their ids stay out of the repo: `wrangler.jsonc` has the placeholders `__OAUTH_KV_ID__` and `__STATE_KV_ID__`, and `npm run deploy` fills them in from the `OAUTH_KV_ID` and `STATE_KV_ID` environment variables. Local `wrangler dev` uses local storage, so it works with the placeholders.
 
 Set the secrets (each command prompts for the value; nothing goes in the repo):
 
@@ -59,12 +59,12 @@ npx wrangler secret put ALLOWED_PROJECT_IDS   # * for all your Projects, or e.g.
 Deploy:
 
 ```sh
-npx wrangler deploy
+OAUTH_KV_ID=<id> STATE_KV_ID=<id> npm run deploy
 ```
 
 Wrangler prints the URL, `https://cursor-coordinator-mcp.<your-subdomain>.workers.dev`. Optionally pin it as the OAuth issuer by adding `"PUBLIC_URL": "https://…workers.dev"` to `vars` and deploying again (without it the Worker uses the hostname it was reached on).
 
-Or deploy from GitHub: add repo secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, then run the **Deploy** workflow by hand. Worker secrets still come from `wrangler secret put`.
+Or deploy from GitHub: add repo secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `OAUTH_KV_ID` and `STATE_KV_ID`, then run the **Deploy** workflow by hand. Worker secrets still come from `wrangler secret put`.
 
 ### Connect Claude
 
