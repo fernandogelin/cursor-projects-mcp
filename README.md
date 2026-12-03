@@ -119,3 +119,7 @@ From the Cloud Agents API endpoints and overview pages (cursor.com docs now redi
 ## Not in v1
 
 Creating, archiving or cancelling agents or Projects; messaging subagents; environments and secrets; downloading artifact contents; usage/cost; multi-user (see the spec's multi-user section before sharing).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

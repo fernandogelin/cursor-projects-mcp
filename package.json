@@ -2,6 +2,7 @@
   "name": "cursor-coordinator-mcp",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Remote MCP server on a Cloudflare Worker that reads Cursor cloud agents and sends instructions to Project coordinators.",
   "type": "module",
   "scripts": {
