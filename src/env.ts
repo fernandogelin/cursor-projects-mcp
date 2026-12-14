@@ -16,6 +16,8 @@ export interface Env {
   CURSOR_API_KEY?: string;
   AUTHORIZE_PASSPHRASE?: string;
   ALLOWED_PROJECT_IDS?: string;
+  /** Explicit readable Project IDs; when unset, use concrete allowlist IDs. */
+  REGISTERED_PROJECT_IDS?: string;
 }
 
 /** What completeAuthorization() stores in the grant and tools read back. */
@@ -30,6 +32,7 @@ export interface Config {
   maxTextLength: number;
   capTimeZone: string;
   allowedProjectIds: Set<string>;
+  registeredProjectIds: string[];
 }
 
 function positiveInt(value: string | undefined, fallback: number): number {
@@ -57,5 +60,6 @@ export function loadConfig(env: Env): Config {
     maxTextLength: positiveInt(env.MAX_TEXT_LENGTH, 4000),
     capTimeZone: env.CAP_TIME_ZONE || 'America/Los_Angeles',
     allowedProjectIds: parseAllowlist(env.ALLOWED_PROJECT_IDS),
+    registeredProjectIds: [...parseAllowlist(env.REGISTERED_PROJECT_IDS ?? env.ALLOWED_PROJECT_IDS)].filter((id) => id !== '*'),
   };
 }

@@ -1,30 +1,34 @@
 # cursor-coordinator-mcp
 
-A remote MCP server on one Cloudflare Worker. It lets Claude read your Cursor cloud agents (mainly each Project's coordinator) and send instructions to coordinators, behind OAuth, an allowlist and a daily cap.
+A remote MCP server on one Cloudflare Worker. It lets MCP clients read Cursor cloud agents and send instructions to coordinators or service-account Project chats, behind OAuth, an allowlist and a daily cap.
 
 ```
-Claude --OAuth bearer--> Worker (/mcp, 9 tools) --Bearer user API key--> Cloud Agents API (api.cursor.com/v1)
+Claude --OAuth bearer--> Worker (/mcp, 13 tools) --Bearer user or service-account API key--> Cloud Agents API (api.cursor.com/v1)
 ```
 
 ## Tools
 
 | Tool | What it does | Cursor call |
 | --- | --- | --- |
-| `list_projects` | Projects with their `coordinatorAgentId` | `GET /v1/projects` |
+| `list_projects` | Owned/joined and explicitly registered Projects | `GET /v1/projects` + direct lookups |
 | `get_project` | One Project | `GET /v1/projects/{id}` |
 | `list_project_agents` | Agents in a Project | `GET /v1/projects/{id}/agents` |
 | `list_runs` | An agent's runs, newest first | `GET /v1/agents/{id}/runs` |
 | `get_run` | Status, result, branches and PR links | `GET /v1/agents/{id}/runs/{runId}` |
 | `list_artifacts` | Files an agent produced (list only) | `GET /v1/agents/{id}/artifacts` |
 | `read_coordinator_messages` | Listens to the coordinator's stream for up to `maxSeconds` (max 25), returns assistant, status, tool-call and error events plus `lastEventId` to resume | `GET /v1/agents/{coord}/stream` |
-| `send_to_coordinator` | **The only write.** New run, or `steer: true` into the run in progress | `POST /v1/agents/{coord}/runs` |
+| `send_to_coordinator` | **Write.** New run, or `steer: true` into the run in progress | `POST /v1/agents/{coord}/runs` |
+| `list_project_chats` | List this service account's chats | `GET /v1/projects/{id}/chats` |
+| `get_project_chat` | Read one chat | `GET /v1/projects/{id}/chats/{chatId}` |
+| `read_project_chat_messages` | Stream chat replies | `GET /v1/agents/{chatId}/stream` |
+| `send_to_project_chat` | **Write.** Open or continue a chat using a stable conversation key | `POST /v1/projects/{id}/chats` |
 | `list_sends` | Audit log of sends and today's count | (KV only) |
 
 All read tools are marked read-only. Every result that carries agent text tells Claude to treat it as data, not instructions.
 
-## Guardrails on `send_to_coordinator`
+## Guardrails on coordinator and Project chat sends
 
-- **Allowlist:** only Project ids in `ALLOWED_PROJECT_IDS`. `*` allows every Project your Cursor key can see (the ones you're part of). Empty means sending is off.
+- **Allowlist:** only Project ids in `ALLOWED_PROJECT_IDS`. `*` allows every Project your Cursor key can see (subject to Cursor’s permissions). Empty means sending is off.
 - **Daily cap:** `DAILY_SEND_CAP` (default 20), reset at midnight `CAP_TIME_ZONE` (default America/Los_Angeles). Only successful sends count.
 - **Length cap:** `MAX_TEXT_LENGTH` (default 4,000 characters).
 - **Audit log:** every attempt (sent, refused, error) is stored for 90 days with time, Project, coordinator, SHA-256 of the text (not the text), HTTP status and outcome.
@@ -32,9 +36,23 @@ All read tools are marked read-only. Every result that carries agent text tells 
 - The coordinator is always looked up with `get_project`, never assumed to equal the Project id.
 - The tool description tells Claude to send only after you've approved the exact text and target.
 
+## Service-account access to existing Projects
+
+A service account's `GET /v1/projects` returns only Projects it created, not human-owned Projects that permit it to work in them. Enable **Service Accounts** in each Project's invite menu, use a key from the same team with the repository in scope, and configure explicit IDs for discovery:
+
+```sh
+npx wrangler secret put REGISTERED_PROJECT_IDS  # paste approved bc-... IDs
+```
+
+If unset, concrete IDs in `ALLOWED_PROJECT_IDS` are used as the registry (a wildcard is not a registry). An explicit empty registry disables these lookups. Registry entries are read with Cursor's permission checks; registration grants neither access nor write permission. On the first default `list_projects` call, the result combines the Cursor page and up to 20 registered lookups, deduplicated on that page. Continue the owned list with `nextCursor` and the registry with `source: "registered"` and `registeredNextCursor` as `cursor`. Registered and owned pages may overlap; deduplicate by project ID across pages. Use `source: "owned"` to skip registry lookups; source `registered` uses its own `nextCursor`. Unreadable registered IDs are reported in `registeredErrors`; other API errors propagate. `includeArchived: false` excludes archived entries from both sources.
+
+On a human-owned Project, `get_project` may omit `coordinatorAgentId`. `read_coordinator_messages` can read the owner's coordinator (Project ID) if the API allows it; `list_project_agents` only lists your own coordinator's agents. **Never** fall back to the owner's coordinator for writes. Use `send_to_project_chat` with `projectId`, a stable `conversationKey` (e.g. `mcp-planning`) and the exact user-approved `text`. This opens or continues a separate agent in the Project, not the human's coordinator. Use the returned chat ID with the chat read tools or existing run tools. Chat sends use the same allowlist, text limit, daily write-count cap and hashed audit log; do not retry automatically (even the same conversation key can start another run).
+
+For personal keys and Projects the service account itself owns, the existing coordinator tools still work when Cursor returns a reachable coordinator ID. See [Cloud Agents API — Project chats](https://docs.grok.com/build/agents-window/cloud-agent/api/endpoints#project-chats).
+
 ## Set up and deploy
 
-Prerequisites: Node 20+, the Cloudflare account, and a Cursor **user** API key (a service-account key gets `403 user_required` on Projects). Keys are made on the API keys page of the Cursor (Grok Build) dashboard.
+Prerequisites: Node 20+, the Cloudflare account, and a Cursor personal or service-account API key. Keys are made on the API keys page of the Cursor (Grok Build) dashboard.
 
 ```sh
 npm ci
@@ -51,7 +69,7 @@ Their ids stay out of the repo: `wrangler.jsonc` has the placeholders `__OAUTH_K
 Set the secrets (each command prompts for the value; nothing goes in the repo):
 
 ```sh
-npx wrangler secret put CURSOR_API_KEY        # Cursor user API key
+npx wrangler secret put CURSOR_API_KEY        # Cursor personal or service-account API key
 npx wrangler secret put AUTHORIZE_PASSPHRASE  # what you type when connecting Claude
 npx wrangler secret put ALLOWED_PROJECT_IDS   # * for all your Projects, or e.g. bc-xxxx,bc-yyyy
 ```
@@ -90,8 +108,9 @@ npm run check   # typecheck + tests + bundle dry run
 
 | Name | Kind | Default | Notes |
 | --- | --- | --- | --- |
-| `CURSOR_API_KEY` | secret | | Cursor user key. Never returned or logged. |
+| `CURSOR_API_KEY` | secret | | Cursor personal or service-account key. Never returned or logged. |
 | `AUTHORIZE_PASSPHRASE` | secret | | Sign-in page passphrase. |
+| `REGISTERED_PROJECT_IDS` | secret | concrete allowlist IDs | Optional comma/space-separated Project IDs to discover by direct lookup; never use `*`. Does not grant write access. |
 | `ALLOWED_PROJECT_IDS` | secret | empty (no sends) | `*` for all Projects the key can see, or ids separated by commas, spaces or newlines. Kept as a secret so Project ids aren't in the repo. |
 | `CURSOR_API_BASE` | var | `https://api.cursor.com` | Change here if the API host moves after the rebrand. |
 | `DAILY_SEND_CAP` | var | `20` | |
@@ -106,7 +125,7 @@ npm run check   # typecheck + tests + bundle dry run
 - **Counter:** KV isn't atomic, so two sends in the same instant could count once. Fine for one user; use a Durable Object before going multi-user.
 - **Stream reads:** waiting on the network doesn't count toward the free plan's 10 ms CPU limit; thinking, heartbeat and interaction events are dropped, tool calls are reduced to name and status, and assistant text is clipped at 8,000 characters per event.
 
-## API facts checked (Dec 3, 2026)
+## API facts checked (Dec 14, 2026)
 
 From the Cloud Agents API endpoints and overview pages (cursor.com docs now redirect to docs.grok.com):
 

@@ -1,4 +1,4 @@
-/** Allowlist, daily cap, length cap and audit log for send_to_coordinator. */
+/** Allowlist, daily cap, length cap and audit log for coordinator and Project chat sends. */
 
 /** The subset of KVNamespace used here, so tests can pass an in-memory map. */
 export interface KvLike {
@@ -13,8 +13,11 @@ export interface KvLike {
 
 export interface AuditRecord {
   at: string;
+  /** Missing denotes a legacy coordinator send. */
+  action?: 'send' | 'send_project_chat';
   projectId: string;
   coordinatorAgentId?: string;
+  chatId?: string;
   steer: boolean;
   mode?: string;
   textSha256: string;
