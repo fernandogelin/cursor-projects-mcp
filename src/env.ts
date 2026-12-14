@@ -1,12 +1,7 @@
 import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 
-/** Bindings, vars and secrets the Worker expects (see wrangler.jsonc). */
-export interface Env {
-  OAUTH_KV: KVNamespace;
-  STATE_KV: KVNamespace;
-  /** Injected by OAuthProvider for the default handler. */
-  OAUTH_PROVIDER: OAuthHelpers;
-
+/** Configuration shared by the Worker and local Node.js entry point. */
+export interface ConfigEnv {
   CURSOR_API_BASE?: string;
   DAILY_SEND_CAP?: string;
   MAX_TEXT_LENGTH?: string;
@@ -14,10 +9,17 @@ export interface Env {
 
   // Secrets
   CURSOR_API_KEY?: string;
-  AUTHORIZE_PASSPHRASE?: string;
   ALLOWED_PROJECT_IDS?: string;
   /** Explicit readable Project IDs; when unset, use concrete allowlist IDs. */
   REGISTERED_PROJECT_IDS?: string;
+}
+
+export interface Env extends ConfigEnv {
+  OAUTH_KV: KVNamespace;
+  STATE_KV: KVNamespace;
+  /** Injected by OAuthProvider for the default handler. */
+  OAUTH_PROVIDER: OAuthHelpers;
+  AUTHORIZE_PASSPHRASE?: string;
 }
 
 /** What completeAuthorization() stores in the grant and tools read back. */
@@ -49,9 +51,9 @@ export function parseAllowlist(value: string | undefined): Set<string> {
   );
 }
 
-export function loadConfig(env: Env): Config {
+export function loadConfig(env: ConfigEnv): Config {
   if (!env.CURSOR_API_KEY) {
-    throw new Error('CURSOR_API_KEY is not set. Run `wrangler secret put CURSOR_API_KEY`.');
+    throw new Error('CURSOR_API_KEY is not set. Configure it in the local environment or with wrangler secret put CURSOR_API_KEY.');
   }
   return {
     apiBase: (env.CURSOR_API_BASE || 'https://api.cursor.com').replace(/\/+$/, ''),

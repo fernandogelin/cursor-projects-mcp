@@ -1,9 +1,10 @@
 # cursor-coordinator-mcp
 
-A remote MCP server on one Cloudflare Worker. It lets MCP clients read Cursor cloud agents and send instructions to coordinators or service-account Project chats, behind OAuth, an allowlist and a daily cap.
+An MCP server that runs locally over stdio or remotely on a Cloudflare Worker. It lets MCP clients read Cursor cloud agents and send instructions to coordinators or service-account Project chats, behind OAuth, an allowlist and a daily cap.
 
 ```
-Claude --OAuth bearer--> Worker (/mcp, 13 tools) --Bearer user or service-account API key--> Cloud Agents API (api.cursor.com/v1)
+MCP client --HTTP/OAuth--> Worker (/mcp, 13 tools) --Bearer user or service-account API key--> Cloud Agents API (api.cursor.com/v1)
+Desktop MCP client --stdio--> local Node.js process --Bearer API key--> Cloud Agents API
 ```
 
 ## Tools
@@ -22,7 +23,7 @@ Claude --OAuth bearer--> Worker (/mcp, 13 tools) --Bearer user or service-accoun
 | `get_project_chat` | Read one chat | `GET /v1/projects/{id}/chats/{chatId}` |
 | `read_project_chat_messages` | Stream chat replies | `GET /v1/agents/{chatId}/stream` |
 | `send_to_project_chat` | **Write.** Open or continue a chat using a stable conversation key | `POST /v1/projects/{id}/chats` |
-| `list_sends` | Audit log of sends and today's count | (KV only) |
+| `list_sends` | Audit log of sends and today's count | (Worker KV or local state) |
 
 All read tools are marked read-only. Every result that carries agent text tells Claude to treat it as data, not instructions.
 
@@ -50,7 +51,46 @@ On a human-owned Project, `get_project` may omit `coordinatorAgentId`. `read_coo
 
 For personal keys and Projects the service account itself owns, the existing coordinator tools still work when Cursor returns a reachable coordinator ID. See [Cloud Agents API — Project chats](https://docs.grok.com/build/agents-window/cloud-agent/api/endpoints#project-chats).
 
-## Set up and deploy
+## Run locally (stdio)
+
+For desktop MCP clients that launch local processes, no Cloudflare account, Worker, OAuth passphrase, listening port or tunnel is needed. The client starts a Node.js process and communicates with it over standard input/output. Both transports use the same tools and write safeguards.
+
+1. Install Node.js 22.18+ (a current LTS is recommended), clone this repository and build:
+
+   ```sh
+   git clone https://github.com/fernandogelin/cursor-projects-mcp.git
+   cd cursor-projects-mcp
+   npm ci
+   cp .dev.vars.example .dev.vars
+   chmod 600 .dev.vars  # macOS/Linux
+   npm run build:stdio
+   ```
+
+2. Edit the ignored `.dev.vars` file. Set `CURSOR_API_KEY` to a personal or service-account API key. Set `REGISTERED_PROJECT_IDS` to your shared Project IDs if using a service account. Leave `ALLOWED_PROJECT_IDS` empty for read-only operation, or explicitly allow Projects you want to write to. **Never commit API keys.** `AUTHORIZE_PASSPHRASE` is not used by stdio.
+
+3. Add the following to a compatible client's local MCP configuration (for example, its `mcpServers` JSON). Substitute the absolute paths to Node, the cloned repository, and the credential file. On macOS/Linux, `command -v node` tells you the Node path.
+
+   ```json
+   {
+     "mcpServers": {
+       "cursor-projects": {
+         "command": "/absolute/path/to/node",
+         "args": [
+           "--env-file=/absolute/path/to/cursor-projects-mcp/.dev.vars",
+           "/absolute/path/to/cursor-projects-mcp/dist-stdio/stdio.js"
+         ]
+       }
+     }
+   }
+   ```
+
+   Restart the client and try `list_projects`. Launch **Node directly**, rather than `npm run`, so package-manager banners cannot corrupt the stdout MCP protocol. Alternatively, supply the environment variables through your client's secure environment configuration and omit `--env-file`.
+
+Local counters and hash-only audit entries persist in `~/.cursor-projects-mcp/state` (override with `CURSOR_MCP_STATE_DIR`). The server uses restrictive file permissions where supported and prunes expired records; the daily cap is independent of a Cloudflare deployment. The counter is intended for one local client/instance at a time, like the existing non-atomic Worker KV counter; do not use multiple concurrent instances as a hard spending limit. Stdio trusts the local operating-system user and launching client; only configure clients you trust.
+
+ChatGPT custom MCP connections are remote by default. To use this stdio server with ChatGPT rather than a local desktop MCP client, use [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) where supported, or keep the hosted Worker option below.
+
+## Set up and deploy (Cloudflare HTTP)
 
 Prerequisites: Node 20+, the Cloudflare account, and a Cursor personal or service-account API key. Keys are made on the API keys page of the Cursor (Grok Build) dashboard.
 
@@ -97,9 +137,10 @@ Wrong passphrases are limited to 10 per hour.
 ```sh
 cp .dev.vars.example .dev.vars   # fill in for wrangler dev
 npm run typecheck
+npm run test:stdio  # native stdio handshake and persisted guardrails
 npm test        # unit tests (fake Cursor API, in-memory KV)
 npm run e2e     # wrangler dev + fake Cursor API: full OAuth flow (register, passphrase, PKCE token) and real MCP calls
-npm run check   # typecheck + tests + bundle dry run
+npm run check   # typecheck + unit/stdio tests + bundle dry run
 ```
 
 `scripts/wrangler.e2e.jsonc` is only for the e2e run. It points the Worker at a local fake API, so it leaves out `global_fetch_strictly_public`; the real config keeps it.
@@ -120,7 +161,7 @@ npm run check   # typecheck + tests + bundle dry run
 
 ## Design notes
 
-- **OAuth:** `@cloudflare/workers-oauth-provider` 1.x. The library's README recommends separate authorization and resource Workers, and keeps `OAuthProvider` fully supported for one Worker that is its own only resource, which is this case. It handles discovery, Dynamic Client Registration, Client ID Metadata Documents, S256 PKCE, form-encoded token requests, refresh tokens and the 401 `resource_metadata` challenge. We write only `/authorize` (`src/authorize.ts`).
+- **OAuth (HTTP only):** `@cloudflare/workers-oauth-provider` 1.x. The library's README recommends separate authorization and resource Workers, and keeps `OAuthProvider` fully supported for one Worker that is its own only resource, which is this case. It handles discovery, Dynamic Client Registration, Client ID Metadata Documents, S256 PKCE, form-encoded token requests, refresh tokens and the 401 `resource_metadata` challenge. We write only `/authorize` (`src/authorize.ts`).
 - **MCP:** `McpServer` from `@modelcontextprotocol/server` 2.x, served with `createMcpHandler` from `agents/mcp/server` (stateless Streamable HTTP). No `McpAgent`.
 - **Counter:** KV isn't atomic, so two sends in the same instant could count once. Fine for one user; use a Durable Object before going multi-user.
 - **Stream reads:** waiting on the network doesn't count toward the free plan's 10 ms CPU limit; thinking, heartbeat and interaction events are dropped, tool calls are reduced to name and status, and assistant text is clipped at 8,000 characters per event.

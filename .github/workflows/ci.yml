@@ -20,6 +20,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:stdio
       - name: Bundle (no upload)
         run: npx wrangler deploy --dry-run --outdir dist
       - name: End-to-end (wrangler dev + fake Cursor API)

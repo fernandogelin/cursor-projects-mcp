@@ -1,7 +1,7 @@
-# Copy to .dev.vars for `wrangler dev`. Never commit .dev.vars.
+# Copy to .dev.vars for Wrangler or local stdio. Never commit .dev.vars.
 # Cursor personal or service-account API key.
 CURSOR_API_KEY=
-# Passphrase you type on the /authorize page when connecting Claude.
+# Passphrase for hosted HTTP OAuth only; not required for local stdio.
 AUTHORIZE_PASSPHRASE=
 # Comma-separated Project ids that coordinator/chat tools may write to.
 ALLOWED_PROJECT_IDS=
