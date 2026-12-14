@@ -22,6 +22,17 @@ export interface Project {
   url?: string;
 }
 
+export interface ProjectChat {
+  id: string;
+  projectId?: string;
+  conversationKey?: string;
+  name?: string;
+  status?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  url?: string;
+}
+
 export interface Agent {
   id: string;
   name?: string;
@@ -138,6 +149,20 @@ export class CursorClient {
 
   getProject(projectId: string) {
     return this.request<Project>('GET', `/v1/projects/${enc(projectId)}`).then((r) => r.data);
+  }
+
+  listProjectChats(projectId: string, q: { limit?: number; cursor?: string }) {
+    return this.request<Page<ProjectChat>>('GET', `/v1/projects/${enc(projectId)}/chats`, { query: q }).then((r) => r.data);
+  }
+
+  getProjectChat(projectId: string, chatId: string) {
+    return this.request<ProjectChat>('GET', `/v1/projects/${enc(projectId)}/chats/${enc(chatId)}`).then((r) => r.data);
+  }
+
+  sendProjectChat(projectId: string, conversationKey: string, text: string) {
+    return this.request<{ chat: ProjectChat; run: Run }>('POST', `/v1/projects/${enc(projectId)}/chats`, {
+      body: { conversationKey, prompt: { text } },
+    });
   }
 
   listProjectAgents(projectId: string, q: { limit?: number; cursor?: string }) {

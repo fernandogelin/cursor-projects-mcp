@@ -19,5 +19,5 @@
     "CAP_TIME_ZONE": "America/Los_Angeles"
   }
   // Secrets (set with `wrangler secret put <NAME>`, never in this file):
-  //   CURSOR_API_KEY, AUTHORIZE_PASSPHRASE, ALLOWED_PROJECT_IDS
+  //   CURSOR_API_KEY, AUTHORIZE_PASSPHRASE, ALLOWED_PROJECT_IDS, REGISTERED_PROJECT_IDS
 }

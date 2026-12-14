@@ -14,7 +14,7 @@ const parsed = (r: Awaited<ReturnType<typeof runTool>>) => JSON.parse(text(r));
 const project = { id: 'bc-allowed', name: 'Demo', status: 'ACTIVE', coordinatorAgentId: 'bc-coord', url: 'https://x' };
 
 describe('tool registry', () => {
-  it('has the 8 spec tools plus list_sends, and only send_to_coordinator writes', () => {
+  it('registers the original tools plus service-account chats', () => {
     expect(tools.map((t) => t.name)).toEqual([
       'list_projects',
       'get_project',
@@ -24,9 +24,13 @@ describe('tool registry', () => {
       'list_artifacts',
       'read_coordinator_messages',
       'send_to_coordinator',
+      'list_project_chats',
+      'get_project_chat',
+      'read_project_chat_messages',
+      'send_to_project_chat',
       'list_sends',
     ]);
-    expect(tools.filter((t) => !t.readOnly).map((t) => t.name)).toEqual(['send_to_coordinator']);
+    expect(tools.filter((t) => !t.readOnly).map((t) => t.name)).toEqual(['send_to_coordinator', 'send_to_project_chat']);
   });
 });
 

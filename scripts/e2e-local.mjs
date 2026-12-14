@@ -11,6 +11,8 @@ import assert from 'node:assert/strict';
 
 const WORKER = 'http://127.0.0.1:8798';
 const PROJECT = 'bc-11111111-1111-1111-1111-111111111111';
+const SHARED = 'bc-33333333-3333-3333-3333-333333333333';
+const CHAT = 'bc-44444444-4444-4444-4444-444444444444';
 const COORD = 'bc-22222222-2222-2222-2222-222222222222';
 const REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
 
@@ -31,6 +33,16 @@ const cursor = createServer((req, res) => {
       return send(200, { items: [{ id: PROJECT, name: 'Demo', status: 'ACTIVE', coordinatorAgentId: COORD }] });
     if (req.method === 'GET' && path === `/v1/projects/${PROJECT}`)
       return send(200, { id: PROJECT, name: 'Demo', status: 'ACTIVE', coordinatorAgentId: COORD });
+    if (req.method === 'GET' && path === `/v1/projects/${SHARED}`)
+      return send(200, { id: SHARED, name: 'Shared', status: 'ACTIVE' });
+    if (path === `/v1/projects/${SHARED}/chats`) {
+      const chat = { id: CHAT, projectId: SHARED, conversationKey: 'e2e', status: 'ACTIVE' };
+      if (req.method === 'GET') return send(200, { items: [chat] });
+      if (req.method === 'POST') {
+        assert.deepEqual(JSON.parse(body), { conversationKey: 'e2e', prompt: { text: 'Chat prompt' } });
+        return send(201, { chat, run: { id: 'run-chat', agentId: CHAT } });
+      }
+    }
     if (req.method === 'POST' && path === `/v1/agents/${COORD}/runs`) {
       const b = JSON.parse(body);
       if (b.delivery === 'steer') return send(202, { delivery: 'steered', runId: 'run-live' });
@@ -192,13 +204,18 @@ try {
   });
   assert.equal(init.serverInfo.name, 'cursor-coordinator-mcp');
   const list = await rpc('tools/list', {});
-  assert.equal(list.tools.length, 9);
+  assert.equal(list.tools.length, 13);
   const sendTool = list.tools.find((t) => t.name === 'send_to_coordinator');
   assert.equal(sendTool.annotations.readOnlyHint, false);
-  console.log('ok  initialize + tools/list (9 tools)');
+  assert.equal(list.tools.find((t) => t.name === 'send_to_project_chat')?.annotations.readOnlyHint, false);
+  console.log('ok  initialize + tools/list (13 tools)');
 
   const projects = await call('list_projects', {});
   assert.match(projects.text, new RegExp(COORD));
+  const shared = JSON.parse(projects.text).projects.find((p) => p.id === SHARED);
+  assert.equal(shared.source, 'registered');
+  assert.equal(shared.coordinatorAgentId, undefined);
+
   assert.doesNotMatch(projects.text, /fake-user-key/);
   console.log('ok  list_projects through the fake API');
 
@@ -212,16 +229,21 @@ try {
   assert.equal(sent.delivery, 'steered');
   const sent2 = await call('send_to_coordinator', { projectId: PROJECT, text: 'Second' });
   assert.equal(sent2.isError, undefined, sent2.text);
+  const chatSend = JSON.parse((await call('send_to_project_chat', { projectId: SHARED, conversationKey: 'e2e', text: 'Chat prompt' })).text);
+  assert.equal(chatSend.chat.id, CHAT);
+  assert.equal(chatSend.sentToday, 3);
+  const chats = JSON.parse((await call('list_project_chats', { projectId: SHARED })).text);
+  assert.equal(chats.chats[0].id, CHAT);
   const capped = await call('send_to_coordinator', { projectId: PROJECT, text: 'Third' });
   assert.equal(capped.isError, true);
-  assert.match(capped.text, /Daily send cap reached \(2\/2\)/);
+  assert.match(capped.text, /Daily send cap reached \(3\/3\)/);
   const denied = await call('send_to_coordinator', { projectId: 'bc-not-allowed', text: 'x' });
   assert.match(denied.text, /allowlist/);
   console.log('ok  send_to_coordinator: steer, new run, daily cap, allowlist');
 
   const sends = JSON.parse((await call('list_sends', { limit: 10 })).text);
-  assert.equal(sends.sentToday, 2);
-  assert.equal(sends.sends.length, 4);
+  assert.equal(sends.sentToday, 3);
+  assert.equal(sends.sends.length, 5);
   console.log('ok  list_sends audit log');
 
   const steerBody = seen.find((s) => s.method === 'POST' && JSON.parse(s.body).delivery === 'steer');

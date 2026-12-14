@@ -1,7 +1,10 @@
 # Copy to .dev.vars for `wrangler dev`. Never commit .dev.vars.
-# Cursor *user* API key (service-account keys can't see Projects).
+# Cursor personal or service-account API key.
 CURSOR_API_KEY=
 # Passphrase you type on the /authorize page when connecting Claude.
 AUTHORIZE_PASSPHRASE=
-# Comma-separated Project ids that send_to_coordinator may write to.
+# Comma-separated Project ids that coordinator/chat tools may write to.
 ALLOWED_PROJECT_IDS=
+
+# Optional readable Project IDs for shared-project discovery. If unset, concrete ALLOWED_PROJECT_IDS are used.
+# REGISTERED_PROJECT_IDS=
