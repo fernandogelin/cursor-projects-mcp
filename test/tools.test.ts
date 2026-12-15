@@ -22,6 +22,9 @@ describe('tool registry', () => {
       'list_runs',
       'get_run',
       'list_artifacts',
+      'list_project_artifacts',
+      'download_artifact',
+      'read_artifact_text',
       'read_coordinator_messages',
       'send_to_coordinator',
       'list_project_chats',
@@ -31,6 +34,90 @@ describe('tool registry', () => {
       'list_sends',
     ]);
     expect(tools.filter((t) => !t.readOnly).map((t) => t.name)).toEqual(['send_to_coordinator', 'send_to_project_chat']);
+  });
+});
+
+describe('project files', () => {
+  const path = 'artifacts/cursor/stores/bc-allowed/docs/Plan & tasks.md';
+  it('finds owner store copies without claiming library coverage', async () => {
+    const { deps } = makeDeps({
+      'GET /v1/projects/bc-allowed': () => json(200, { id: project.id }),
+      'GET /v1/agents/bc-allowed/artifacts': () => json(200, { items: [{ path }, { path: 'artifacts/plan.png' }] }),
+    });
+    const r = await runTool(tool('list_project_artifacts'), { projectId: project.id, search: 'PLAN', limit: 1 }, deps);
+    expect(parsed(r)).toMatchObject({ agentId: project.id, artifacts: [{ path, storePath: 'docs/Plan & tasks.md' }], nextOffset: 1 });
+  });
+
+  it('requests a signed link only for an exact listed path', async () => {
+    const link = { url: 'https://example.org/file?signature=test', expiresAt: '2027-01-01T00:00:00Z' };
+    const { deps, calls } = makeDeps({
+      'GET /v1/agents/bc-coord/artifacts': () => json(200, { items: [{ path }] }),
+      'GET /v1/agents/bc-coord/artifacts/download': () => json(200, link),
+    });
+    const def = tool('download_artifact');
+    const args = { agentId: 'bc-coord', path };
+    expect(def.inputSchema.safeParse({ ...args, path: 'artifacts/../secret' }).success).toBe(false);
+    expect((await runTool(def, { ...args, path: 'artifacts/missing' }, deps)).isError).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(parsed(await runTool(def, args, deps))).toMatchObject(link);
+    expect(calls[2]!.url.searchParams.get('path')).toBe(path);
+  });
+});
+
+describe('read_artifact_text', () => {
+  const args = { agentId: 'bc-coord', path: 'artifacts/project-library/plan.md' };
+  const def = tool('read_artifact_text');
+  const origin = 'https://agent-stores.s3.us-east-1.amazonaws.com';
+  function setup(body: () => Response, host = origin) {
+    return makeDeps({
+      'GET /v1/agents/bc-coord/artifacts': () => json(200, { items: [{ path: args.path }] }),
+      'GET /v1/agents/bc-coord/artifacts/download': () =>
+        json(200, { url: host + '/file?signature=private', expiresAt: '2027-01-01T00:00:00Z' }),
+      'GET /file': body,
+    });
+  }
+
+  it('returns Unicode pages without the URL or Cursor authentication at storage', async () => {
+    const { deps, calls } = setup(() => new Response('#🚲plan'));
+    const first = await runTool(def, { ...args, limit: 2 }, deps);
+    expect(parsed(first)).toMatchObject({ text: '#🚲', nextOffset: 2, totalCharacters: 6 });
+    expect(text(first)).not.toContain('signature');
+    expect(calls[2]!.headers.has('Authorization')).toBe(false);
+    const last = parsed(await runTool(def, { ...args, offset: 2 }, deps));
+    expect(last.text).toBe('plan');
+    expect(last.nextOffset).toBeUndefined();
+  });
+
+  it('uses Worker-compatible manual redirects and rejects a storage redirect', async () => {
+    const { deps, calls } = setup(() => new Response(null, {
+      status: 302, headers: { Location: 'https://example.org/other' },
+    }));
+    const result = await runTool(def, args, deps);
+    expect(calls[2]?.redirect).toBe('manual');
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('artifact_fetch_failed');
+    expect(calls).toHaveLength(3);
+  });
+
+  it('rejects unexpected origins, unlisted paths and unsupported types before storage', async () => {
+    const { deps, calls } = setup(() => new Response('no'), origin + '.example.org');
+    for (const path of [args.path, 'artifacts/other.md', 'artifacts/file.mp4']) {
+      expect((await runTool(def, { ...args, path }, deps)).isError).toBe(true);
+    }
+    expect(calls.every(c => c.url.pathname !== '/file')).toBe(true);
+  });
+
+  it('rejects oversized streams, binary data, invalid UTF-8 and redacts storage errors', async () => {
+    for (const body of [
+      () => new Response(new Uint8Array(1048577)),
+      () => new Response(new Uint8Array([0])),
+      () => new Response(new Uint8Array([255])),
+      () => { throw new Error('signature=private'); },
+    ]) {
+      const result = await runTool(def, args, setup(body).deps);
+      expect(result.isError).toBe(true);
+      expect(text(result)).not.toContain('signature');
+    }
   });
 });
 

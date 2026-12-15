@@ -204,11 +204,11 @@ try {
   });
   assert.equal(init.serverInfo.name, 'cursor-coordinator-mcp');
   const list = await rpc('tools/list', {});
-  assert.equal(list.tools.length, 13);
+  assert.equal(list.tools.length, 16);
   const sendTool = list.tools.find((t) => t.name === 'send_to_coordinator');
   assert.equal(sendTool.annotations.readOnlyHint, false);
   assert.equal(list.tools.find((t) => t.name === 'send_to_project_chat')?.annotations.readOnlyHint, false);
-  console.log('ok  initialize + tools/list (13 tools)');
+  console.log('ok  initialize + tools/list (16 tools)');
 
   const projects = await call('list_projects', {});
   assert.match(projects.text, new RegExp(COORD));

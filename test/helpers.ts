@@ -20,6 +20,7 @@ export interface Call {
   method: string;
   url: URL;
   headers: Headers;
+  redirect?: RequestInit['redirect'];
   body?: unknown;
 }
 
@@ -30,7 +31,7 @@ export function fakeFetch(routes: Record<string, (call: Call) => Response | Prom
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
     const method = init?.method ?? 'GET';
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-    const call: Call = { method, url, headers: new Headers(init?.headers), body };
+    const call: Call = { method, url, redirect: init?.redirect, headers: new Headers(init?.headers), body };
     calls.push(call);
     const handler = routes[`${method} ${url.pathname}`];
     if (!handler) return json(404, { error: { code: 'not_found', message: `no route ${method} ${url.pathname}` } });

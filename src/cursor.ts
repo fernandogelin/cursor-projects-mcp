@@ -177,6 +177,61 @@ export class CursorClient {
     return this.request<Run>('GET', `/v1/agents/${enc(agentId)}/runs/${enc(runId)}`).then((r) => r.data);
   }
 
+  async downloadArtifact(agentId: string, path: string) {
+    const { data } = await this.request<{ url: string; expiresAt: string }>(
+      'GET', `/v1/agents/${enc(agentId)}/artifacts/download`, { query: { path } },
+    );
+    if (typeof data.url !== 'string' || !data.url.startsWith('https://') || !data.expiresAt) {
+      throw new Error('Invalid artifact download response');
+    }
+    return { url: data.url, expiresAt: data.expiresAt };
+  }
+
+  async readArtifactText(agentId: string, path: string, sizeBytes?: number): Promise<string> {
+    const maxBytes = 1024 * 1024;
+    const tooLarge = () => new CursorApiError(413, 'artifact_too_large', 'Text reads are limited to 1 MiB.');
+    if (sizeBytes !== undefined && sizeBytes > maxBytes) throw tooLarge();
+    const link = await this.downloadArtifact(agentId, path);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const url = new URL(link.url);
+      if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+          !/^(agent-stores|cloud-agent-artifacts)\.s3(\.[a-z0-9-]+)?\.amazonaws\.com$/.test(url.hostname)) {
+        throw new CursorApiError(400, 'invalid_storage_host', 'Unexpected artifact storage origin.');
+      }
+      // Never forward Cursor credentials to storage or follow a redirect.
+      const response = await this.#fetch(url, {
+        method: 'GET', redirect: 'manual', signal: controller.signal,
+      });
+      if (response.status !== 200 || !response.body) {
+        throw new CursorApiError(502, 'artifact_fetch_failed', 'Storage did not return a complete artifact.');
+      }
+      if (Number(response.headers.get('content-length')) > maxBytes) throw tooLarge();
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
+      let bytes = 0;
+      let text = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > maxBytes) throw tooLarge();
+        text += decoder.decode(value, { stream: true });
+      }
+      text += decoder.decode();
+      if (text.includes('\0')) throw new CursorApiError(415, 'binary_artifact', 'File contains binary data.');
+      return text;
+    } catch (err) {
+      if (err instanceof CursorApiError) throw err;
+      // Network errors may contain a signed URL.
+      throw new CursorApiError(502, 'artifact_read_failed', 'Could not read artifact as UTF-8. Check storage access and encoding.');
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
+  }
+
   listArtifacts(agentId: string) {
     return this.request<Page<Artifact>>('GET', `/v1/agents/${enc(agentId)}/artifacts`).then((r) => r.data);
   }
