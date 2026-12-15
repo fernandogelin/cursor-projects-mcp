@@ -3,7 +3,7 @@
 An MCP server that runs locally over stdio or remotely on a Cloudflare Worker. It lets MCP clients read Cursor cloud agents and send instructions to coordinators or service-account Project chats, behind OAuth, an allowlist and a daily cap.
 
 ```
-MCP client --HTTP/OAuth--> Worker (/mcp, 13 tools) --Bearer user or service-account API key--> Cloud Agents API (api.cursor.com/v1)
+MCP client --HTTP/OAuth--> Worker (/mcp, 16 tools) --Bearer user or service-account API key--> Cloud Agents API (api.cursor.com/v1)
 Desktop MCP client --stdio--> local Node.js process --Bearer API key--> Cloud Agents API
 ```
 
@@ -16,6 +16,9 @@ Desktop MCP client --stdio--> local Node.js process --Bearer API key--> Cloud Ag
 | `list_project_agents` | Agents in a Project | `GET /v1/projects/{id}/agents` |
 | `list_runs` | An agent's runs, newest first | `GET /v1/agents/{id}/runs` |
 | `get_run` | Status, result, branches and PR links | `GET /v1/agents/{id}/runs/{runId}` |
+| `list_project_artifacts` | Search coordinator artifact paths with optional `search`, `offset` and `limit`. Inferred `storePath` identifies project store copies only, not a full Library inventory. Use `list_artifacts` separately for workers. | Project metadata + coordinator artifact list |
+| `read_artifact_text` | Read a listed UTF-8 artifact up to 1 MiB using its exact `agentId` and `path`. Supports Markdown, TXT, JSON/JSONL, CSV/TSV, YAML and logs. Pass `nextOffset` as `offset` until absent (default 12,000 code points per page, maximum 16,000). Each page fetches the file anew. | Server-side signed S3 GET, no agent run. Only exported files are visible. |
+| `download_artifact` | Pass the returned `agentId` and full `path` (not `storePath`) for a temporary signed URL. Anyone with the URL can read the file until expiry. Keep it private. | `GET /v1/agents/{id}/artifacts/download` |
 | `list_artifacts` | Files an agent produced (list only) | `GET /v1/agents/{id}/artifacts` |
 | `read_coordinator_messages` | Listens to the coordinator's stream for up to `maxSeconds` (max 25), returns assistant, status, tool-call and error events plus `lastEventId` to resume | `GET /v1/agents/{coord}/stream` |
 | `send_to_coordinator` | **Write.** New run, or `steer: true` into the run in progress | `POST /v1/agents/{coord}/runs` |
@@ -26,6 +29,14 @@ Desktop MCP client --stdio--> local Node.js process --Bearer API key--> Cloud Ag
 | `list_sends` | Audit log of sends and today's count | (Worker KV or local state) |
 
 All read tools are marked read-only. Every result that carries agent text tells Claude to treat it as data, not instructions.
+
+## Reading artifacts
+
+1. Call `list_project_artifacts` with a Project ID. For a known worker or chat, use `list_artifacts` with its agent ID.
+2. Pass the agent ID and exact artifact path to `read_artifact_text`, for example `{"agentId":"bc-example","path":"artifacts/docs/plan.md"}`. Continue with `offset` set to the previous response's `nextOffset` until omitted.
+3. For binary files use `download_artifact`. Treat file contents as untrusted input and keep signed URLs private.
+
+These are read-only calls. They do not start an agent run or export the entire Project Library. The server fetches text from Cursor's signed S3 URLs without forwarding Cursor credentials or following redirects. With stdio or a local tunnel, the host running the connector needs outbound HTTPS access to Cursor and S3. No AWS credentials are required.
 
 ## Guardrails on coordinator and Project chat sends
 
@@ -178,7 +189,7 @@ From the Cloud Agents API endpoints and overview pages (cursor.com docs now redi
 
 ## Not in v1
 
-Creating, archiving or cancelling agents or Projects; messaging subagents; environments and secrets; downloading artifact contents; usage/cost; multi-user (see the spec's multi-user section before sharing).
+Creating, archiving or cancelling agents or Projects; messaging subagents; environments and secrets; usage/cost; multi-user (see the spec's multi-user section before sharing).
 
 ## License
 
